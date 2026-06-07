@@ -1,5 +1,9 @@
 # Repository Rules For Agents
 
+- Canonical project path: `./ai-dev-canonical`.
+- Canonical branch: `consolidation/main-project`.
+- Work in the canonical project path above. Do not edit random `.codex`
+  worktrees unless the task is explicitly about inspection or recovery.
 - Run `python -m ruff check .`, `python -m mypy app`, and `python -m pytest -q`
   after code changes.
 - Run `docker compose config` after Docker or Compose changes. Run
