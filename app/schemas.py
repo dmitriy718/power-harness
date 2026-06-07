@@ -1,5 +1,5 @@
 from typing import Any, Dict, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 class ChatRequest(BaseModel):
     user_id: Optional[int]
@@ -24,3 +24,13 @@ class MemoryItem(BaseModel):
     content: str
     score: Optional[float]
 
+
+class ToolRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    args: list[Any] = []
+    kwargs: Dict[str, Any] = {}
+    approval: bool = False
+    task_id: Optional[str] = None
+    project_id: Optional[int] = None

@@ -5,6 +5,8 @@ from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any
 
+from ..security.redaction import redact
+
 DB_PATH = Path(os.environ.get("DATABASE_URL", "sqlite:///./data/nova_agent.db").replace("sqlite://", ""))
 DB_DIR = DB_PATH.parent
 
@@ -17,15 +19,23 @@ CREATE TABLE IF NOT EXISTS memories (id INTEGER PRIMARY KEY, project_id INTEGER,
 CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, uuid TEXT, project_id INTEGER, user_id INTEGER, status TEXT, spec TEXT, created_at TEXT, updated_at TEXT);
 CREATE TABLE IF NOT EXISTS task_events (id INTEGER PRIMARY KEY, task_id INTEGER, event_type TEXT, payload TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS tool_calls (id INTEGER PRIMARY KEY, task_id INTEGER, tool TEXT, input TEXT, output TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS tool_audits (id INTEGER PRIMARY KEY, created_at TEXT, project_id INTEGER, task_id TEXT, tool TEXT, approval INTEGER, decision TEXT, risk TEXT, reason TEXT, args TEXT, result_summary TEXT, status TEXT);
 CREATE TABLE IF NOT EXISTS artifacts (id INTEGER PRIMARY KEY, task_id INTEGER, path TEXT, meta TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS file_index (id INTEGER PRIMARY KEY, project_id INTEGER, path TEXT, chunk TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS repo_summaries (id INTEGER PRIMARY KEY, project_id INTEGER, summary TEXT, created_at TEXT);
 """
 
 
+def _configure_conn(conn: sqlite3.Connection) -> None:
+    conn.execute("PRAGMA busy_timeout = 30000")
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+
+
 def init_db():
     DB_DIR.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH))
+    conn = sqlite3.connect(str(DB_PATH), timeout=30)
+    _configure_conn(conn)
     cur = conn.cursor()
     cur.executescript(SCHEMA)
     conn.commit()
@@ -37,13 +47,26 @@ if __name__ == "__main__":
 # Ensure DB initialized on import (helps tests and first-run)
 try:
     init_db()
-except Exception as exc:
+except Exception:
+    # Lifespan startup performs the hard failure path. Import-time initialization is
+    # best-effort so modules remain importable during partial configuration.
     pass
-
 
 def _get_conn():
     DB_DIR.mkdir(parents=True, exist_ok=True)
-    return sqlite3.connect(str(DB_PATH), check_same_thread=False)
+    conn = sqlite3.connect(str(DB_PATH), timeout=30, check_same_thread=False)
+    _configure_conn(conn)
+    return conn
+
+
+TERMINAL_TASK_STATUSES = {"cancelled", "completed", "failed", "succeeded"}
+
+
+def _json_text(value: Any) -> str:
+    try:
+        return json.dumps(redact(value), sort_keys=True, separators=(",", ":"))
+    except TypeError as exc:
+        raise TypeError(f"value is not JSON serializable: {exc}") from exc
 
 
 def insert_task(uuid: str, project_id: int, user_id: int, status: str, spec: str):
@@ -60,12 +83,33 @@ def insert_task(uuid: str, project_id: int, user_id: int, status: str, spec: str
     return tid
 
 
-def update_task_status(uuid: str, status: str):
+def update_task_status(uuid: str, status: str, *, force: bool = False) -> bool:
     conn = _get_conn()
     cur = conn.cursor()
-    cur.execute("UPDATE tasks SET status = ?, updated_at = ? WHERE uuid = ?", (status, datetime.now(timezone.utc).isoformat(), uuid))
+    if force:
+        cur.execute(
+            "UPDATE tasks SET status = ?, updated_at = ? WHERE uuid = ?",
+            (status, datetime.now(timezone.utc).isoformat(), uuid),
+        )
+    else:
+        cur.execute(
+            """
+            UPDATE tasks
+            SET status = ?, updated_at = ?
+            WHERE uuid = ?
+              AND (status IS NULL OR status NOT IN (?, ?, ?, ?))
+            """,
+            (
+                status,
+                datetime.now(timezone.utc).isoformat(),
+                uuid,
+                *sorted(TERMINAL_TASK_STATUSES),
+            ),
+        )
     conn.commit()
+    changed = cur.rowcount > 0
     conn.close()
+    return changed
 
 
 def get_task(uuid: str):
@@ -83,7 +127,13 @@ def add_tool_call(task_uuid: str, tool: str, input_text: Any, output_text: Any =
     cur = conn.cursor()
     cur.execute(
         "INSERT INTO tool_calls (task_id, tool, input, output, created_at) VALUES ((SELECT id FROM tasks WHERE uuid = ?), ?, ?, ?, ?)",
-        (task_uuid, tool, input_text, output_text, datetime.now(timezone.utc).isoformat()),
+        (
+            task_uuid,
+            tool,
+            _json_text(input_text),
+            _json_text(output_text),
+            datetime.now(timezone.utc).isoformat(),
+        ),
     )
     conn.commit()
     conn.close()
@@ -94,8 +144,48 @@ def add_task_event(task_uuid: str, event_type: str, payload: Any) -> None:
     cur = conn.cursor()
     cur.execute(
         "INSERT INTO task_events (task_id, event_type, payload, created_at) VALUES ((SELECT id FROM tasks WHERE uuid = ?), ?, ?, ?)",
-        (task_uuid, event_type, json.dumps(payload), datetime.now(timezone.utc).isoformat()),
+        (task_uuid, event_type, _json_text(payload), datetime.now(timezone.utc).isoformat()),
     )
     conn.commit()
     conn.close()
 
+
+def add_tool_audit(
+    *,
+    tool: str,
+    approval: bool,
+    decision: str,
+    risk: str,
+    reason: str,
+    args: Any,
+    result_summary: Any,
+    status: str,
+    project_id: int | None = None,
+    task_id: str | None = None,
+) -> None:
+    conn = _get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO tool_audits (
+            created_at, project_id, task_id, tool, approval, decision, risk,
+            reason, args, result_summary, status
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            datetime.now(timezone.utc).isoformat(),
+            project_id,
+            task_id,
+            tool,
+            1 if approval else 0,
+            decision,
+            risk,
+            reason,
+            _json_text(args),
+            _json_text(result_summary),
+            status,
+        ),
+    )
+    conn.commit()
+    conn.close()

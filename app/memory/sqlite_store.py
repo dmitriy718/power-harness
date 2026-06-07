@@ -21,7 +21,7 @@ class SQLiteMemoryStore:
             cur = self._conn.cursor()
             cur.executescript(SCHEMA)
             self._conn.commit()
-        except Exception as exc:
+        except Exception:
             pass
 
     def save_memory(self, project_id: int, kind: str, content: str, score: float = 0.0, source: str = "agent") -> int:
@@ -44,7 +44,7 @@ class SQLiteMemoryStore:
 
     def list(self, project_id: Optional[int] = None) -> List[Dict[str, Any]]:
         cur = self._conn.cursor()
-        if project_id:
+        if project_id is not None:
             cur.execute("SELECT * FROM memories WHERE project_id = ?", (project_id,))
         else:
             cur.execute("SELECT * FROM memories")
@@ -54,4 +54,3 @@ class SQLiteMemoryStore:
         cur = self._conn.cursor()
         cur.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
         self._conn.commit()
-

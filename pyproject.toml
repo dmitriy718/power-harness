@@ -1,6 +1,11 @@
 [tool.ruff]
 line-length = 88
 
+[tool.pytest.ini_options]
+markers = [
+    "integration: tests that require optional external services such as Redis or Qdrant",
+]
+
 [tool.mypy]
 python_version = "3.11"
 ignore_missing_imports = true

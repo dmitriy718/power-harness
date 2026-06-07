@@ -2,48 +2,43 @@ name: CI
 
 on:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
   pull_request:
-    branches:
-      - main
-      - master
+    branches: [main, master]
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    services:
-      qdrant:
-        image: qdrant/qdrant:latest
-        ports:
-          - 6333:6333
-        options: >
-          --health-cmd "curl -f http://localhost:6333/api/v1/collections || exit 1"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: redis:latest
-        ports:
-          - 6379:6379
+  quality:
+    name: quality (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11"]
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
-          python-version: 3.11
+          python-version: ${{ matrix.python-version }}
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt -r requirements-dev.txt
-      - name: Run ruff
+      - name: Ruff
         run: python -m ruff check .
-      - name: Run mypy
+      - name: Mypy
         run: python -m mypy app
-      - name: Run tests
+      - name: Pytest
         env:
-          DRY_RUN: true
-          QDRANT_URL: http://localhost:6333
-          REDIS_URL: redis://localhost:6379/0
+          DRY_RUN: "true"
         run: python -m pytest -q
+
+  docker:
+    name: docker compose
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose config
+        run: docker compose config
+      - name: Build API and worker
+        run: docker compose build api worker

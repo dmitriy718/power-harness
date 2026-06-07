@@ -3,7 +3,10 @@ import requests
 from typing import Any, Dict, List, Optional
 
 from ..config import settings
+from ..embeddings import EmbeddingsProvider
 from ..observability.logging import get_logger
+from ..security.redaction import redact
+from ..tools import registry as tools_registry
 
 logger = get_logger("llm.provider")
 
@@ -19,7 +22,19 @@ DEFAULT_MODEL_MAP = {
 }
 
 class ProviderError(Exception):
-    pass
+    def __init__(self, message: str):
+        super().__init__(str(redact(message)))
+
+
+def _dry_run_embedding_dim(kwargs: Dict[str, Any]) -> int:
+    configured = kwargs.pop("dim", None) or kwargs.pop("dimensions", None)
+    if configured is None:
+        configured = os.getenv("EMBEDDING_DIM") or os.getenv("VECTOR_DIM") or "128"
+    return int(configured)
+
+
+def _dry_run_embeddings(texts: List[str], dim: int) -> List[List[float]]:
+    return EmbeddingsProvider(dim=dim).embed(texts)
 
 
 def _env_model(task_type: str, prefix: str, default: Optional[str] = None) -> Optional[str]:
@@ -32,12 +47,28 @@ def _env_model(task_type: str, prefix: str, default: Optional[str] = None) -> Op
 
 class BaseProvider:
     def __init__(self):
-        self.provider = settings.provider.lower()
-        self.ollama_base_url = settings.ollama_base_url
-        self.openai_api_key = settings.openai_api_key
-        self.openai_base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
-        self.openrouter_base_url = os.getenv("OPENROUTER_BASE_URL", self.openai_base_url)
-        self.custom_base_url = os.getenv("CUSTOM_BASE_URL")
+        self.provider = os.getenv("PROVIDER", settings.provider).lower()
+        self.ollama_base_url = os.getenv("OLLAMA_BASE_URL") or settings.ollama_base_url
+        self.openai_api_key = os.getenv("OPENAI_API_KEY") or settings.openai_api_key
+        self.openai_base_url = settings.openai_base_url
+        self.openrouter_base_url = settings.openrouter_base_url
+        self.custom_base_url = os.getenv("CUSTOM_BASE_URL") or settings.custom_base_url
+
+    def capabilities(self) -> Dict[str, bool]:
+        supports_openai_shape = self.provider in {"openai", "openrouter", "custom"}
+        return {
+            "chat": True,
+            "embeddings": True,
+            "tool_calling": supports_openai_shape,
+            "structured_output": supports_openai_shape,
+            "streaming": False,
+        }
+
+    def tool_schema(self, tool_name: str) -> Dict[str, Any]:
+        return tools_registry.tool_schema(tool_name)
+
+    def validate_tool_call(self, call: Dict[str, Any]) -> tuple[str, List[Any], Dict[str, Any]]:
+        return tools_registry.validate_tool_call(call)
 
     def get_model(self, task_type: str) -> Optional[str]:
         if self.provider == "ollama":
@@ -103,7 +134,7 @@ class BaseProvider:
         payload = {"model": model, "messages": messages, **kwargs}
         resp = requests.post(url, json=payload, timeout=60)
         if resp.status_code != 200:
-            raise ProviderError(f"Ollama chat failed: {resp.status_code} {resp.text}")
+            raise ProviderError(str(redact(f"Ollama chat failed: {resp.status_code} {resp.text}")))
         data = resp.json()
         choices = data.get("choices", [])
         if not choices:
@@ -111,16 +142,17 @@ class BaseProvider:
         return choices[0].get("message", {}).get("content", "")
 
     def _ollama_embeddings(self, texts: List[str], model: str, **kwargs) -> List[List[float]]:
+        dry_run_dim = _dry_run_embedding_dim(kwargs)
         if not self.ollama_base_url:
             if settings.dry_run:
                 logger.warning("Ollama not configured, returning dry-run embeddings")
-                return [[0.0] for _ in texts]
+                return _dry_run_embeddings(texts, dry_run_dim)
             raise ProviderError("OLLAMA_BASE_URL is required for Ollama provider")
         url = f"{self.ollama_base_url.rstrip('/')}/embeddings"
         payload = {"model": model, "input": texts, **kwargs}
         resp = requests.post(url, json=payload, timeout=60)
         if resp.status_code != 200:
-            raise ProviderError(f"Ollama embeddings failed: {resp.status_code} {resp.text}")
+            raise ProviderError(str(redact(f"Ollama embeddings failed: {resp.status_code} {resp.text}")))
         data = resp.json()
         return [item.get("embedding", []) for item in data.get("data", [])]
 
@@ -137,7 +169,7 @@ class BaseProvider:
         payload = {"model": model, "messages": messages, **kwargs}
         resp = requests.post(url, json=payload, headers=headers, timeout=60)
         if resp.status_code != 200:
-            raise ProviderError(f"OpenAI chat failed: {resp.status_code} {resp.text}")
+            raise ProviderError(str(redact(f"OpenAI chat failed: {resp.status_code} {resp.text}")))
         data = resp.json()
         choices = data.get("choices", [])
         if not choices:
@@ -147,17 +179,18 @@ class BaseProvider:
     def _openai_embeddings(self, texts: List[str], model: str, base_url: Optional[str] = None, api_key: Optional[str] = None, **kwargs) -> List[List[float]]:
         base_url = base_url or self.openai_base_url
         api_key = api_key or self.openai_api_key
+        dry_run_dim = _dry_run_embedding_dim(kwargs)
         if not api_key:
             if settings.dry_run:
                 logger.warning("OpenAI not configured, returning dry-run embeddings")
-                return [[0.0] for _ in texts]
+                return _dry_run_embeddings(texts, dry_run_dim)
             raise ProviderError("API key is required for embeddings")
         url = f"{base_url.rstrip('/')}/embeddings"
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
         payload = {"model": model, "input": texts, **kwargs}
         resp = requests.post(url, json=payload, headers=headers, timeout=60)
         if resp.status_code != 200:
-            raise ProviderError(f"OpenAI embeddings failed: {resp.status_code} {resp.text}")
+            raise ProviderError(str(redact(f"OpenAI embeddings failed: {resp.status_code} {resp.text}")))
         data = resp.json()
         return [item.get("embedding", []) for item in data.get("data", [])]
 

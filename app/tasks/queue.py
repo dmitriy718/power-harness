@@ -1,9 +1,19 @@
-import os
 from celery import Celery
-from ..config import settings
 
-BROKER = os.environ.get("REDIS_URL", settings.redis_url)
-BACKEND = BROKER
+from ..config import _bool_env, settings
+
+BROKER = settings.redis_url
+BACKEND = settings.redis_url
 
 celery_app = Celery("nova_agent", broker=BROKER, backend=BACKEND)
-celery_app.conf.task_routes = {"app.tasks.worker.run_task": {"queue": "nova"}}
+celery_app.conf.update(
+    task_routes={"app.tasks.worker.run_task": {"queue": "nova"}},
+    task_serializer="json",
+    result_serializer="json",
+    accept_content=["json"],
+    task_track_started=True,
+    task_acks_late=False,
+    worker_prefetch_multiplier=1,
+    task_always_eager=_bool_env("CELERY_TASK_ALWAYS_EAGER", False),
+    task_store_eager_result=_bool_env("CELERY_TASK_STORE_EAGER_RESULT", False),
+)

@@ -4,13 +4,52 @@ from .memory_tools import save_memory, search_memory, list_memory
 from .shell import run_shell
 from .safety import requires_approval, redact_output
 
-registry.register("list_files", list_files)
-registry.register("read_file", read_file)
-registry.register("write_file", write_file)
-registry.register("save_memory", save_memory)
-registry.register("search_memory", search_memory)
-registry.register("list_memory", list_memory)
-registry.register("run_shell", run_shell)
+registry.register(
+    "list_files",
+    list_files,
+    risk="low",
+    allowed_kwargs={"path", "ext"},
+    read_only=True,
+)
+registry.register(
+    "read_file",
+    read_file,
+    risk="low",
+    allowed_kwargs={"path"},
+    read_only=True,
+)
+registry.register(
+    "write_file",
+    write_file,
+    risk="medium",
+    allowed_kwargs={"path", "content", "dry_run"},
+)
+registry.register(
+    "save_memory",
+    save_memory,
+    risk="medium",
+    allowed_kwargs={"project_id", "kind", "content", "source"},
+)
+registry.register(
+    "search_memory",
+    search_memory,
+    risk="low",
+    allowed_kwargs={"q", "limit"},
+    read_only=True,
+)
+registry.register(
+    "list_memory",
+    list_memory,
+    risk="low",
+    allowed_kwargs={"project_id"},
+    read_only=True,
+)
+registry.register(
+    "run_shell",
+    run_shell,
+    risk="high",
+    allowed_kwargs={"cmd", "timeout", "dry_run", "cwd"},
+)
 
 __all__ = [
     "registry",

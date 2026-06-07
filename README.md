@@ -1,135 +1,119 @@
 # Nova Agent Runtime
 
-A set of status badges — replace <OWNER> and <REPO> with your GitHub repo.
+Nova is a FastAPI-based local agent harness with SQLite task state, Celery task
+execution, guarded tools, memory/vector storage, and dry-run LLM/provider
+adapters. It is designed for local development and CI without paid credentials.
 
-[![CI](https://github.com/dmitriy718/power-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/dmitriy718/power-harness/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-pytest-blue)](#)
-[![Lint](https://img.shields.io/badge/lint-ruff%20%7C%20mypy-orange)](#)
+## Safety Defaults
 
-A durable FastAPI + LangGraph agent runtime for local and cloud AI development.
+- `DRY_RUN=true` by default.
+- Filesystem tools are contained under `TOOL_ALLOWED_ROOT`.
+- Real file writes require approval.
+- Real shell execution requires approval.
+- Hard-blocked shell commands stay blocked even with approval.
+- Tool attempts are audited with redacted arguments and results.
+- Retrieved memory is treated as untrusted context, not instructions.
 
-How to show the CI badge for your repository:
-
-1. Replace `<OWNER>` and `<REPO>` in the CI badge URL above with your GitHub organization/user and repository name.
-2. Example badge markdown (replace values):
-
-```markdown
-[![CI](https://github.com/dmitriy718/power-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/dmitriy718/power-harness/actions/workflows/ci.yml)
-```
-
-If you prefer shields.io:
-
-```markdown
-[![CI](https://img.shields.io/github/actions/workflow/status/dmitriy718/power-harness/ci.yml?branch=main)](https://github.com/dmitriy718/power-harness/actions/workflows/ci.yml)
-```
-
-## Features
-
-- FastAPI API with task and memory endpoints (stubs)
-- Layered memory store (SQLite + Qdrant stub)
-- Tool registry and safe tools (filesystem, shell, memory)
-- Celery-based task queue and worker stub
-- Docker Compose orchestration for api, worker, redis, qdrant, postgres
-- Tests with pytest
-- Linting and typing with ruff and mypy
-
-## Windows 11 setup
-
-1. Install Python 3.11
-2. Open PowerShell and run:
+## Windows PowerShell Setup
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\pip install -U pip
-.\.venv\Scripts\pip install -r requirements.txt -r requirements-dev.txt
+.\.venv\Scripts\python -m pip install --upgrade pip
+.\.venv\Scripts\python -m pip install -r requirements.txt -r requirements-dev.txt
+Copy-Item .env.example .env
+.\.venv\Scripts\python -c "from app.storage.db import init_db; init_db()"
+.\.venv\Scripts\uvicorn app.main:app --host 127.0.0.1 --port 8080 --reload
 ```
 
-3. Initialize DB and run dev server:
+## POSIX Setup
+
+```bash
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt -r requirements-dev.txt
+cp .env.example .env
+python -c "from app.storage.db import init_db; init_db()"
+uvicorn app.main:app --host 127.0.0.1 --port 8080 --reload
+```
+
+## Docker Compose
+
+```bash
+cp .env.example .env
+docker compose config
+docker compose build api worker
+docker compose up api worker redis qdrant
+```
+
+The API is bound to `127.0.0.1:8080`. Redis and Qdrant are exposed on localhost
+for local development. Persistent SQLite and Qdrant data use named volumes.
+
+## Celery Worker
+
+Local worker with Redis running:
 
 ```powershell
-make migrate
-make dev
+.\.venv\Scripts\celery -A app.tasks.worker:celery_app worker -Q nova --loglevel=info
 ```
 
-## Ollama setup
+POSIX:
 
-Install Ollama (https://ollama.ai) and run local endpoint. Then set `.env` values:
-
-```
-PROVIDER=ollama
-OLLAMA_BASE_URL=http://localhost:11434/v1
-OLLAMA_MODEL=qwen3:latest
+```bash
+celery -A app.tasks.worker:celery_app worker -Q nova --loglevel=info
 ```
 
-## Qdrant setup
+The worker and API share the same SQLite task state store. Tests can keep using
+Celery eager mode without Redis.
 
-Use docker-compose or install qdrant locally and set `QDRANT_URL` in `.env`:
+## Health And Readiness
 
-```
-QDRANT_URL=http://localhost:6333
-```
+- `GET /health`: process is alive.
+- `GET /ready`: DB initialized and optional Redis/Qdrant checks reported.
 
-## Redis setup
+Redis/Qdrant readiness is non-fatal unless `REQUIRE_REDIS=true` or
+`REQUIRE_QDRANT=true`.
 
-Use a local Redis instance or Docker and set `REDIS_URL` in `.env`:
+## Tests
 
-```
-REDIS_URL=redis://localhost:6379/0
-```
-
-## Dry run mode
-
-The runtime supports `DRY_RUN=true` for local development without a real provider.
-Default behavior is dry-run if the configured provider lacks a model or API credentials.
-
-## Running API
-
-```powershell
-make dev
-# or via docker
-make docker-up
+```bash
+python -m ruff check .
+python -m mypy app
+python -m pytest -q
 ```
 
-## Running worker
+Optional integration tests:
 
-```powershell
-make worker
+```bash
+docker compose up -d redis qdrant
+RUN_INTEGRATION=1 python -m pytest -q -m integration
 ```
 
-## Testing
+## Configuration
 
-```powershell
-make test
-```
+Configuration is loaded from `.env` with real environment variables taking
+precedence. Start from `.env.example`. Do not commit `.env` or real secrets.
 
-## Developer tooling
+Key values:
 
-Install and enable pre-commit hooks to run linters and type checks locally:
+- `DATABASE_URL=sqlite:///./data/nova_agent.db`
+- `REDIS_URL=redis://localhost:6379/0`
+- `QDRANT_URL=http://localhost:6333`
+- `VECTOR_DIM=128`
+- `VECTOR_METRIC=cosine`
 
-```powershell
-.venv\Scripts\pip install pre-commit
-pre-commit install
-pre-commit run --all-files
-```
+## Troubleshooting
 
+- Compose says `.env` is missing: this is optional, but copying `.env.example`
+  makes local values explicit.
+- Worker cannot connect to Redis: start `docker compose up -d redis` or set
+  `REDIS_URL` to a reachable broker.
+- Qdrant tests skip: set `RUN_INTEGRATION=1` and ensure Qdrant is reachable.
+- Shell commands are blocked: inspect the structured result or `tool_audits`
+  row; hard-blocked commands cannot be approved through the app.
 
-## Continuous integration
+## More Detail
 
-A GitHub Actions workflow is included at `.github/workflows/ci.yml`.
-It installs dependencies, runs `ruff`, `mypy`, and `pytest` with `DRY_RUN=true`.
-
-## Switching model providers
-
-Set `PROVIDER` to one of: `ollama`, `openai`, `openrouter`, `custom`.
-
-## Adding new tools
-
-Register new tools in `app.tools.registry.registry.register("name", fn)`.
-
-## Memory design & safety
-
-See `app/memory` for storage and extractor. Tools have safety checks and dry-run support.
-
-## Limitations
-
-This scaffold includes minimal implementations and stubs (Qdrant, LangGraph, LangChain integrations). Extend with real providers and robust worker orchestration for production.
+- Security model: `SECURITY.md`
+- Architecture and trust boundaries: `docs/ARCHITECTURE.md`
+- Agent instructions for future Codex runs: `AGENTS.md`
