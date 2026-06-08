@@ -1,4 +1,4 @@
-.PHONY: setup dev test lint typecheck docker-up docker-build worker migrate reset integration-test
+.PHONY: setup dev test lint typecheck docker-up docker-build worker beat migrate reset integration-test
 
 setup:
 	python -m venv .venv || true
@@ -31,6 +31,9 @@ integration-test:
 
 worker:
 	.venv\Scripts\celery -A app.tasks.worker:celery_app worker -Q nova --loglevel=info
+
+beat:
+	.venv\Scripts\celery -A app.tasks.worker:celery_app beat --loglevel=info
 
 migrate:
 	python -c "from app.storage.db import init_db; init_db()"

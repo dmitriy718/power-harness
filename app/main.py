@@ -17,8 +17,11 @@ from .storage.db import (
     add_task_event,
     add_tool_call,
     get_task,
+    get_support_ticket,
     init_db,
     insert_task,
+    list_github_action_incidents,
+    list_support_tickets,
     update_task_status,
 )
 from .tools import registry as tools_registry
@@ -180,7 +183,11 @@ async def create_task(payload: Dict[str, Any], background_tasks: BackgroundTasks
     )
     # enqueue worker task
     try:
-        run_task.apply_async(args=(spec,), task_id=uid)
+        run_task.apply_async(
+            args=(spec,),
+            kwargs={"project_id": project_id, "user_id": user_id},
+            task_id=uid,
+        )
     except Exception as exc:
         logger.exception("Failed to enqueue task")
         update_task_status(uid, "failed", force=True)
@@ -216,7 +223,14 @@ async def resume_task(task_id: str):
         # simple resume strategy: enqueue a new task with same spec
         spec = _stored_task_spec(t)
         update_task_status(task_id, "queued", force=True)
-        run_task.apply_async(args=(spec,), task_id=task_id)
+        run_task.apply_async(
+            args=(spec,),
+            kwargs={
+                "project_id": t.get("project_id") or 0,
+                "user_id": t.get("user_id") or 0,
+            },
+            task_id=task_id,
+        )
         add_task_event(task_id, "task_resumed", {"spec": spec})
     except ValueError as exc:
         logger.warning("Invalid stored task spec for %s: %s", task_id, exc)
@@ -260,6 +274,24 @@ async def task_logs(task_id: str):
     events = [dict(r) for r in cur.fetchall()]
     conn.close()
     return {"tool_calls": calls, "events": events}
+
+
+@app.get("/support-tickets")
+async def support_tickets(project_id: Optional[int] = None, status: Optional[str] = None, limit: int = 50):
+    return {"tickets": list_support_tickets(project_id=project_id, status=status, limit=limit)}
+
+
+@app.get("/support-tickets/{ticket_key}")
+async def support_ticket(ticket_key: str):
+    ticket = get_support_ticket(ticket_key)
+    if not ticket:
+        raise HTTPException(status_code=404, detail="support ticket not found")
+    return {"ticket": ticket}
+
+
+@app.get("/github-action-incidents")
+async def github_action_incidents(limit: int = 50):
+    return {"incidents": list_github_action_incidents(limit=limit)}
 
 
 @app.post("/memory/save")

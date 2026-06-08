@@ -1,0 +1,11 @@
+2026-06-08 05:57:06,058 DEBUG nova_agent.tools.registry: Registering tool list_files
+2026-06-08 05:57:06,059 DEBUG nova_agent.tools.registry: Registering tool read_file
+2026-06-08 05:57:06,060 DEBUG nova_agent.tools.registry: Registering tool write_file
+2026-06-08 05:57:06,060 DEBUG nova_agent.tools.registry: Registering tool save_memory
+2026-06-08 05:57:06,060 DEBUG nova_agent.tools.registry: Registering tool search_memory
+2026-06-08 05:57:06,060 DEBUG nova_agent.tools.registry: Registering tool list_memory
+2026-06-08 05:57:06,060 DEBUG nova_agent.tools.registry: Registering tool run_shell
+[2026-06-08 05:57:06,180: INFO/MainProcess] Connected to redis://127.0.0.1:6379/0
+[2026-06-08 05:57:06,188: INFO/MainProcess] mingle: searching for neighbors
+[2026-06-08 05:57:07,217: INFO/MainProcess] mingle: all alone
+[2026-06-08 05:57:07,241: INFO/MainProcess] nova-worker@DimaLLM ready.

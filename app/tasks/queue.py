@@ -7,7 +7,16 @@ BACKEND = settings.redis_url
 
 celery_app = Celery("nova_agent", broker=BROKER, backend=BACKEND)
 celery_app.conf.update(
-    task_routes={"app.tasks.worker.run_task": {"queue": "nova"}},
+    task_routes={
+        "app.tasks.worker.run_task": {"queue": "nova"},
+        "app.tasks.worker.monitor_github_actions": {"queue": "nova"},
+    },
+    beat_schedule={
+        "monitor-github-actions": {
+            "task": "app.tasks.worker.monitor_github_actions",
+            "schedule": float(settings.github_monitor_interval_seconds),
+        }
+    },
     task_serializer="json",
     result_serializer="json",
     accept_content=["json"],

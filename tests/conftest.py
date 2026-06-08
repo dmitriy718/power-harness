@@ -11,6 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 TEST_DIR = Path(tempfile.mkdtemp(prefix="nova-tests-"))
+os.environ.setdefault("NOVA_SKIP_DOTENV", "1")
 os.environ.setdefault("DATABASE_URL", f"sqlite://{TEST_DIR / 'nova_agent.db'}")
 os.environ.setdefault("DRY_RUN", "true")
 os.environ.setdefault("EMBEDDING_DIM", "128")
