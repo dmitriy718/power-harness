@@ -1,8 +1,0 @@
-2026-06-08 05:57:10,215 DEBUG nova_agent.tools.registry: Registering tool list_files
-2026-06-08 05:57:10,216 DEBUG nova_agent.tools.registry: Registering tool read_file
-2026-06-08 05:57:10,217 DEBUG nova_agent.tools.registry: Registering tool write_file
-2026-06-08 05:57:10,217 DEBUG nova_agent.tools.registry: Registering tool save_memory
-2026-06-08 05:57:10,217 DEBUG nova_agent.tools.registry: Registering tool search_memory
-2026-06-08 05:57:10,218 DEBUG nova_agent.tools.registry: Registering tool list_memory
-2026-06-08 05:57:10,218 DEBUG nova_agent.tools.registry: Registering tool run_shell
-[2026-06-08 05:57:10,281: INFO/MainProcess] beat: Starting...

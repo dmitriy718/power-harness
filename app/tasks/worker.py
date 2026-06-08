@@ -601,7 +601,7 @@ def _run_problem_remediation(task_id: str, spec: dict[str, Any], project_id: int
         else:
             commands_to_run = [
                 f"git switch -c {remediation_branch}",
-                "git add .",
+                "git add -- . :!runtime-logs/ :!celerybeat-schedule.bak :!celerybeat-schedule.dat :!celerybeat-schedule.dir",
                 "git status --short",
             ]
         for command in commands_to_run:

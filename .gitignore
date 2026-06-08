@@ -6,6 +6,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 data/
+runtime-logs/
+celerybeat-schedule*
 *.db
 *.sqlite3
 .env

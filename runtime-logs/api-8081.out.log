@@ -1,7 +1,0 @@
-INFO:     127.0.0.1:58204 - "GET /health HTTP/1.1" 200 OK
-INFO:     127.0.0.1:58236 - "GET /ready HTTP/1.1" 200 OK
-INFO:     127.0.0.1:58315 - "GET /github-action-incidents HTTP/1.1" 200 OK
-INFO:     127.0.0.1:58384 - "GET /tasks/a7fa915f-f3ba-4ff4-a712-25afec75e3dd HTTP/1.1" 200 OK
-INFO:     127.0.0.1:58387 - "GET /tasks/ded4ef61-41ca-4fde-91ca-f077da447d18 HTTP/1.1" 200 OK
-INFO:     127.0.0.1:56179 - "POST /tasks/a7fa915f-f3ba-4ff4-a712-25afec75e3dd/resume HTTP/1.1" 200 OK
-INFO:     127.0.0.1:56180 - "POST /tasks/ded4ef61-41ca-4fde-91ca-f077da447d18/resume HTTP/1.1" 200 OK
