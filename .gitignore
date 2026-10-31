@@ -19,3 +19,17 @@ data/
 .DS_Store
 Thumbs.db
 
+
+# Secret & local state hygiene
+.env.local
+.env.production
+.dev.vars
+*.sqlite
+*.db-wal
+*.db-shm
+.claude/
+.local/
+*.save
+*.bak
+vpspass.txt
+temp_pass.txt
